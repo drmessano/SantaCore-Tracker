@@ -10,6 +10,8 @@ and 3-byte paths, turns off GPS, and auto-adds people (not repeaters, rooms or
 sensors) as contacts so they can message him. Those settings stay on the node
 afterward.
 
+Each time he reaches a place, he names it on the #santa channel.
+
 Between adverts he answers private messages that contain "Merry Christmas".
 Each person gets three different replies, then a cool-off.
 
@@ -136,18 +138,21 @@ def can_deliver(city, t, year, bedtime):
 def load_cities():
     """Every town in the database, largest first."""
     import geonamescache
+    data = geonamescache.GeonamesCache()
+    states = {code: s["name"] for code, s in data.get_us_states().items()}
     rows = [(c["name"], c["latitude"], c["longitude"], c["population"],
-             c["countrycode"], c["timezone"])
-            for c in geonamescache.GeonamesCache().get_cities().values()]
+             c["countrycode"], c["timezone"],
+             states.get(c.get("admin1code")) if c["countrycode"] == "US" else None)
+            for c in data.get_cities().values()]
     zones, cities = {}, []
-    for name, lat, lon, pop, country, tz in rows + EXTRA_CITIES:
+    for name, lat, lon, pop, country, tz, state in rows + [c + (None,) for c in EXTRA_CITIES]:
         try:
             zone = zones.setdefault(tz, None) or ZoneInfo(tz)
         except Exception:
             continue  # time zone missing from this computer's database
         zones[tz] = zone
         cities.append(dict(name=name, lat=float(lat), lon=float(lon), pop=max(pop, 1000),
-                           country=country, tz=zone))
+                           country=country, tz=zone, state=state))
     return sorted(cities, key=lambda c: (-c["pop"], c["name"], c["lat"]))
 
 
@@ -203,7 +208,7 @@ class NightRoute:
         if home:
             near = min(towns, key=lambda c: distance_km(home, (c["lat"], c["lon"])))
             target = datetime(year, 12, 24, home_time.hour, home_time.minute, tzinfo=near["tz"])
-            stop = dict(near, lat=home[0], lon=home[1], name="Home")
+            stop = dict(near, lat=home[0], lon=home[1], name=near["name"])
             self.home_slot = min(range(len(slots)), key=lambda i: abs(slots[i] - target))
             if not can_deliver(stop, slots[self.home_slot], year, bedtime):
                 raise SystemExit("--home-time is before bedtime, before dark, or outside the run")
@@ -361,7 +366,8 @@ class NightRoute:
         chain, n = self.solve(), len(self.slots)
 
         def label(b):
-            return f'{self.stops[b]["name"]}, {self.stops[b]["country"]}'
+            c = self.stops[b]
+            return ", ".join(filter(None, (c["name"], c["state"], c["country"])))
         out = [(90.0, 180.0, "North Pole")] * n
         prev = chain[0]
         first = self.stops[prev[1]]
@@ -456,6 +462,43 @@ async def prepare(mc, args):
     print(f"Node configured: {args.name}, {args.country}, {freq} MHz, BW {bw:g}, "
           f"SF{sf}, CR{cr}, {got['tx_power']} dBm, 3-byte paths, GPS off, "
           "auto-add people only", flush=True)
+    args.channel_idx = await join_channel(mc, args.channel) if args.channel else None
+
+
+EMOJI = ("🎅", "🎄", "🎁", "🦌", "🛷", "⭐", "🍪", "❄️")
+
+
+def announcement(place, count):
+    """What he says on the channel. The emojis change with each one."""
+    if place == "North Pole":
+        where = "at the North Pole"
+    else:
+        import geonamescache
+        town, _, code = place.rpartition(", ")
+        country = geonamescache.GeonamesCache().get_countries().get(code)
+        where = f"in {town}, {country['name'] if country else code}"
+    first, last = EMOJI[count % len(EMOJI)], EMOJI[(count + 1) % len(EMOJI)]
+    return f"{first} I'm here {where}! {last}"
+
+
+async def join_channel(mc, name):
+    """Return the slot holding `name`, filling an empty one if need be. Other
+    channels are never overwritten. A # name carries its own key."""
+    free = None
+    for idx in range(40):
+        result = await mc.commands.get_channel(idx)
+        if result.is_error():
+            break  # past the last slot
+        held = result.payload["channel_name"]
+        if held == name:
+            return idx
+        if not held and idx and free is None:  # slot 0 is for Public
+            free = idx
+    if free is None:
+        print(f"No empty channel slot: not posting to {name}", flush=True)
+        return None
+    check(await mc.commands.set_channel(free, name), "set_channel")
+    return free
 
 
 def schedule(track, now):
@@ -561,6 +604,7 @@ async def run(args, plan):
             print("Setup only: nothing transmitted.")
             return
         print(f"{len(plan)} adverts scheduled.", flush=True)
+        posted, count = None, 0
         for slot, lat, lon, place in plan:
             wait = (slot - datetime.now(timezone.utc)).total_seconds()
             if wait < -60:
@@ -581,6 +625,19 @@ async def run(args, plan):
                     await drop(mc)
                     mc = None
                     await asyncio.sleep(10)
+            # Name each place he reaches, not the points in between.
+            arrived = place and not place.startswith(("en route", "returning"))
+            if mc is not None and args.channel_idx is not None and arrived and place != posted:
+                try:
+                    await asyncio.sleep(5)  # let the advert clear the air first
+                    text = announcement(place, count)
+                    check(await mc.commands.send_chan_msg(args.channel_idx, text),
+                          "send_chan_msg")
+                    posted, count = place, count + 1
+                    print(f"{slot.astimezone():%a %H:%M} posted to {args.channel}: {text}",
+                          flush=True)
+                except Exception as e:
+                    print(f"{slot.astimezone():%a %H:%M} not posted: {e}", flush=True)
     finally:
         if mc is not None:
             await mc.disconnect()
@@ -598,6 +655,8 @@ def main():
     p.add_argument("--name", default="Santa_Claus")
     p.add_argument("--country", choices=RADIO, default="USA/Canada",
                    help="radio preset (default USA/Canada)")
+    p.add_argument("--channel", default="#santa",
+                   help="channel for arrivals (default #santa, '' for none)")
     p.add_argument("--cool-off", type=float, default=60, metavar="MINUTES",
                    help="silence after the third reply to someone (default 60)")
     p.add_argument("--setup-only", action="store_true",

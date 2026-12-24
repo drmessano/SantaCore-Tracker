@@ -4,6 +4,7 @@ A Santa tracker for [MeshCore](https://meshcore.co.uk/) LoRa mesh networks. `san
 
 - **Live position.** Santa's location goes out in flood adverts, so it appears on the map in MeshCore apps.
 - **A route that follows the night.** He only visits places where it is still 24 December, past bedtime and dark.
+- **Arrivals.** He names each place he reaches on the `#santa` channel.
 - **Replies.** Send him a private message containing "Merry Christmas" and he writes back.
 - **Self-configuring node.** A freshly flashed node needs no manual setup.
 
@@ -68,6 +69,7 @@ You can start it any time before Christmas Eve. If you start or restart it partw
 | `--pin PIN` | | BLE pairing PIN |
 | `--name NAME` | `Santa_Claus` | Node name, at most 23 bytes |
 | `--country PRESET` | `USA/Canada` | Radio preset, see [below](#radio-presets) |
+| `--channel NAME` | `#santa` | Channel for arrival messages, `''` for none |
 | `--cool-off MINUTES` | `60` | Quiet time after the third reply to someone |
 | `--setup-only` | off | Configure the node, park it at the North Pole and exit |
 | `--dry-run` | off | Print the advert schedule and exit |
@@ -123,6 +125,7 @@ Every time it connects, the script sets the following and reads the values back.
 - Location included in adverts
 - 3-byte path hashes
 - Auto-add for people only (not repeaters, room servers or sensors), replacing the oldest contact when the list is full
+- The `--channel` channel, added to an empty slot if the node does not have it
 
 These settings **stay on the node** afterward. Do not point the script at a node you use for something else.
 
@@ -133,6 +136,10 @@ All adverts are flood adverts.
 - **Before the first stop:** one advert from the North Pole right away, then one an hour.
 - **From the first stop on:** one advert each time the position changes. While Santa is waiting somewhere, nothing is sent.
 - **After the last stop:** he flies back to the Pole. When the schedule is finished, the script disconnects and exits, so replies stop too.
+
+### Channel messages
+
+Each time Santa reaches a place, he announces it on `#santa`, for example `🎅 I'm here in Apia, Samoa! 🎄`, with different emojis each time. US places include the state. The first is from the North Pole. Points along a flight are not posted. Anyone can follow by adding the `#santa` channel in their app. If the node has no empty channel slot, the script says so and carries on without posting.
 
 A full night is a few hundred flood adverts, one every five minutes for most of it. That is a real load on a shared mesh, so tell your local operators first. A larger `--minutes` sends fewer.
 
