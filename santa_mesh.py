@@ -12,7 +12,7 @@ afterward.
 
 Each time he reaches a place, he names it on the #santa channel.
 
-Between adverts he answers private messages that contain "Merry Christmas".
+Between adverts he answers "Merry Christmas" in private messages and on #santa.
 Each person gets three different replies, then a cool-off.
 
 Requires: pip install meshcore sgp4 geonamescache numpy
@@ -524,24 +524,30 @@ REPLIES = (
     "Ok, {}, I have a lot of boys and girls to visit this year, "
     "so I better get back to it. Merry Christmas!!",
 )
-visits = {}  # sender key: (replies sent, time of the last one)
-seen = {}    # sender key: messages already handled, so app resends don't count
+visits = {}  # sender: (replies sent, time of the last one)
+seen = {}    # sender: messages already handled, so app resends don't count
 
 
-async def answer(mc, args, msg):
-    """Reply privately. The message carries only a key, so look up the name."""
-    prefix = msg["pubkey_prefix"]
-    if msg["txt_type"] != 0 or not GREETING.search(msg["text"]):
-        return
-    message = (msg["sender_timestamp"], msg["text"])
-    if message in seen.setdefault(prefix, set()):
-        return
-    seen[prefix].add(message)
-    count, last = visits.get(prefix, (0, 0))
+def next_reply(who, text, msg, args):
+    """Which reply this sender gets next (0 to 2), or None to stay quiet."""
+    if msg["txt_type"] != 0 or not GREETING.search(text):
+        return None
+    message = (msg["sender_timestamp"], text)
+    if message in seen.setdefault(who, set()):
+        return None
+    seen[who].add(message)
+    count, last = visits.get(who, (0, 0))
     if count and time.monotonic() - last >= args.cool_off * 60:
         count = 0  # quiet long enough: start over
-    if count == len(REPLIES):
-        return  # cooling off
+    return count if count < len(REPLIES) else None  # None: cooling off
+
+
+async def answer_private(mc, args, msg):
+    """Reply privately. The message carries only a key, so look up the name."""
+    prefix = msg["pubkey_prefix"]
+    count = next_reply(prefix, msg["text"], msg, args)
+    if count is None:
+        return
     result = await mc.commands.get_contacts()
     check(result, "read contacts")
     contact = next((c for key, c in result.payload.items() if key.startswith(prefix)), None)
@@ -555,6 +561,23 @@ async def answer(mc, args, msg):
     visits[prefix] = (count + 1, time.monotonic())
     print(f"{datetime.now():%a %H:%M} reply {count + 1} to {sender}"
           f"{'' if acked else ' (no delivery receipt)'}", flush=True)
+
+
+async def answer_channel(mc, args, msg):
+    """Reply on Santa's own channel only. Text there arrives as 'sender: message'."""
+    sender, sep, text = msg["text"].partition(": ")
+    if msg["channel_idx"] != args.channel_idx or not sep or sender == args.name:
+        return
+    who = ("channel", sender)
+    count = next_reply(who, text, msg, args)
+    if count is None:
+        return
+    await asyncio.sleep(random.uniform(2, 5))
+    check(await mc.commands.send_chan_msg(
+        args.channel_idx, REPLIES[count].format(sender)), "channel reply")
+    visits[who] = (count + 1, time.monotonic())
+    print(f"{datetime.now():%a %H:%M} reply {count + 1} to {sender} in {args.channel}",
+          flush=True)
 
 
 async def drop(mc):
@@ -582,7 +605,9 @@ async def listen(mc, args, until):
                 await prepare(mc, args)
             event = await mc.commands.get_msg(timeout=5)
             if event.type == EventType.CONTACT_MSG_RECV:
-                await answer(mc, args, event.payload)
+                await answer_private(mc, args, event.payload)
+            elif event.type == EventType.CHANNEL_MSG_RECV:
+                await answer_channel(mc, args, event.payload)
             elif event.type == EventType.ERROR:
                 raise RuntimeError(f"node stopped responding: {event.payload}")
             elif event.type == EventType.NO_MORE_MSGS:
@@ -656,7 +681,7 @@ def main():
     p.add_argument("--country", choices=RADIO, default="USA/Canada",
                    help="radio preset (default USA/Canada)")
     p.add_argument("--channel", default="#santa",
-                   help="channel for arrivals (default #santa, '' for none)")
+                   help="channel for arrivals and replies (default #santa, '' for none)")
     p.add_argument("--cool-off", type=float, default=60, metavar="MINUTES",
                    help="silence after the third reply to someone (default 60)")
     p.add_argument("--setup-only", action="store_true",

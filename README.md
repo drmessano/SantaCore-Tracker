@@ -5,7 +5,7 @@ A Santa tracker for [MeshCore](https://meshcore.co.uk/) LoRa mesh networks. `san
 - **Live position.** Santa's location goes out in flood adverts, so it appears on the map in MeshCore apps.
 - **A route that follows the night.** He only visits places where it is still 24 December, past bedtime and dark.
 - **Arrivals.** He names each place he reaches on the `#santa` channel.
-- **Replies.** Send him a private message containing "Merry Christmas" and he writes back.
+- **Replies.** Send him "Merry Christmas" in a private message or on `#santa` and he writes back.
 - **Self-configuring node.** A freshly flashed node needs no manual setup.
 
 ## Requirements
@@ -69,7 +69,7 @@ You can start it any time before Christmas Eve. If you start or restart it partw
 | `--pin PIN` | | BLE pairing PIN |
 | `--name NAME` | `Santa_Claus` | Node name, at most 23 bytes |
 | `--country PRESET` | `USA/Canada` | Radio preset, see [below](#radio-presets) |
-| `--channel NAME` | `#santa` | Channel for arrival messages, `''` for none |
+| `--channel NAME` | `#santa` | Channel for arrival messages and replies, `''` for none |
 | `--cool-off MINUTES` | `60` | Quiet time after the third reply to someone |
 | `--setup-only` | off | Configure the node, park it at the North Pole and exit |
 | `--dry-run` | off | Print the advert schedule and exit |
@@ -145,7 +145,10 @@ A full night is a few hundred flood adverts, one every five minutes for most of 
 
 ## Messaging Santa
 
-Send a private message containing "Merry Christmas" (any capitalization). Santa must have you as a contact, so send an advert while he is running if you have never done so.
+Say "Merry Christmas" (any capitalization, anywhere in the message) in one of two places:
+
+- **On `#santa`.** Add the channel in your app and post. He replies on the channel, where everyone in it can see. Nothing else is needed.
+- **In a private message.** Santa must have you as a contact, so send an advert while he is running if you have never done so.
 
 | Message | Reply |
 | --- | --- |
@@ -153,7 +156,7 @@ Send a private message containing "Merry Christmas" (any capitalization). Santa 
 | 2nd | And Merry Christmas to you again, *name*! It was so kind of you to come back and say hello! |
 | 3rd | Ok, *name*, I have a lot of boys and girls to visit this year, so I better get back to it. Merry Christmas!! |
 
-After the third reply Santa stays quiet for that person until the cool-off has passed, then starts over. Channel messages and messages without the greeting are ignored. Replies are retried once if no delivery receipt arrives. Reply counts are kept in memory, so restarting the script resets them.
+After the third reply Santa stays quiet for that person until the cool-off has passed, then starts over. Messages on other channels, and messages without the greeting, are ignored. Private replies are retried once if no delivery receipt arrives. Private messages and `#santa` are counted separately, and `#santa` goes by username, so two people with the same name there share a count. Reply counts are kept in memory, so restarting the script resets them.
 
 To change the wording, edit `REPLIES` in the script.
 
