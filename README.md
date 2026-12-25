@@ -153,7 +153,7 @@ All adverts are flood adverts.
 
 Each time Santa reaches a place, he announces it on `#santa`, for example `🎅 I'm here in Apia, Samoa! 🎄`, with different emojis each time. US places include the state. The first is from the North Pole. Points along a flight are not posted. Anyone can follow by adding the `#santa` channel in their app. If the node has no empty channel slot, the script says so and carries on without posting.
 
-A full night is a few hundred flood adverts, one every five minutes for most of it. That is a real load on a shared mesh, so tell your local operators first. A larger `--minutes` sends fewer.
+A full night is a few hundred flood adverts, one every five minutes for most of it. That is a real load on a shared mesh, so tell your local operators first. On the night track, a larger `--minutes` sends fewer.
 
 ## Messaging Santa
 
