@@ -3,7 +3,7 @@
 A Santa tracker for [MeshCore](https://meshcore.co.uk/) LoRa mesh networks. `santa_mesh.py` drives a MeshCore companion node that shows up on the mesh as `Santa_Claus`, flies around the world on Christmas Eve, and answers people who wish him a Merry Christmas.
 
 - **Live position.** Santa's location goes out in flood adverts, so it appears on the map in MeshCore apps.
-- **A route that follows the night.** He only visits places where it is still 24 December, past bedtime and dark.
+- **Every country, following the night.** About 300 stops, working east to west, each between 8 PM and sunrise on the local clock. [Two countries](#places-he-skips) are left out.
 - **Arrivals.** He names each place he reaches on the `#santa` channel.
 - **Replies.** Send him "Merry Christmas" in a private message or on `#santa` and he writes back.
 - **Self-configuring node.** A freshly flashed node needs no manual setup.
@@ -23,7 +23,7 @@ source santa/bin/activate
 pip install meshcore sgp4 geonamescache numpy
 ```
 
-Copy `santa_mesh.py` somewhere convenient and run it with that environment's Python.
+Copy `santa_mesh.py` and `route.json` into the same folder and run the script with that environment's Python.
 
 ## Quick start
 
@@ -74,14 +74,16 @@ You can start it any time before Christmas Eve. If you start or restart it partw
 | `--setup-only` | off | Configure the node, park it at the North Pole and exit |
 | `--dry-run` | off | Print the advert schedule and exit |
 | `--start TIME` | 24 Dec 00:00 UTC | Start of the run, ISO format, read as local time |
-| `--end TIME` | 25 Dec 11:00 UTC | End of the run, inclusive, read as local time |
+| `--end TIME` | 25 Dec 14:00 UTC (11:00 for `night` and `keps`) | End of the run, inclusive, read as local time |
 | `--minutes N` | `5` | Time between positions |
-| `--track night\|keps` | `night` | Which flight path to fly |
+| `--track world\|night\|keps` | `world` | Which [route](#how-the-route-works) to fly |
 | `--bedtime HOUR` | `20` | Earliest local hour for a visit, 0-23 |
 | `--speed KMH` | `8000` | Sleigh speed |
 | `--first-stop CITY` | first to reach bedtime | Override the first stop. It must be on the stop list |
-| `--home LAT,LON` | | Guarantee a visit to this spot |
+| `--home LAT,LON` | | Guarantee a visit to this spot (with `world`, see [below](#visiting-your-house)) |
 | `--home-time HH:MM` | `22:00` | Local time of the home visit |
+
+`--minutes`, `--bedtime`, `--speed`, `--first-stop` and `--home-time` apply to the night track only. The world route has these built in.
 
 One of `--serial`, `--ble` or `--tcp` is required unless you use `--dry-run`.
 
@@ -95,8 +97,18 @@ TZ=America/New_York python santa_mesh.py --dry-run
 
 ### Visiting your house
 
+On the world route, [plan it again](#changing-the-route) with your location:
+
 ```bash
-python santa_mesh.py --serial /dev/ttyUSB0 --home=LAT,LON --home-time 22:00
+python plan_route.py --resume --home=LAT,LON --home-by 02:00
+```
+
+He passes when the route allows, no later than `--home-by`. The `route.json` in this repository has its home stop in Augusta, Georgia at 1:40 AM.
+
+On the night track you pick the time:
+
+```bash
+python santa_mesh.py --serial /dev/ttyUSB0 --track night --home=LAT,LON --home-time 22:00
 ```
 
 Use the `=` form so a negative number is not mistaken for an option. The home time must be past bedtime, after dark and inside the run, or the script stops with an error. Keep in mind that the coordinates you give are advertised to the whole mesh when Santa arrives.
@@ -162,7 +174,39 @@ To change the wording, edit `REPLIES` in the script.
 
 ## How the route works
 
-### Night track (default)
+### World track (default)
+
+The route is planned ahead by `plan_route.py` and stored in `route.json`, so the script starts right away. Times are counted from 0000Z on 24 December, so the same file works every year.
+
+- **Countries.** The 193 UN members, the Vatican, Palestine, Taiwan and Kosovo, less the two below. Each gets at least one stop.
+- **Extra cities** go to the bigger countries in the time left over. The US gets 27 stops.
+- **A visit is allowed** from 8 PM on 24 December until sunrise on the 25th, local time. In the evening the sun must be more than 6° below the horizon.
+- **Flights** follow great circles at 12,000 km/h. Every point must be dark, and near land it must also be past 8 PM.
+- **Direction.** He starts on Kiritimati (Christmas Island), zigzags north and south as the night moves west, and gets back to the North Pole just before 1400Z.
+
+#### Places he skips
+
+He makes no stop where Christmas is banned outright. He may still fly over.
+
+- **North Korea.** Celebrating is punishable by prison.
+- **Somalia.** The religious affairs ministry announced a ban in 2015. The minister denied it the next day, but it is still reported as in force.
+
+Partial bans do not count: Brunei bans public celebrations but not private ones, and Tajikistan's ban covers schools. To change the list, edit `NO_CHRISTMAS` in `plan_route.py` and plan the route again.
+
+#### Changing the route
+
+```bash
+pip install ortools
+python plan_route.py --resume
+python plan_route.py --check --year 2027
+```
+
+`--resume` starts from the current `route.json`. Leave it out to plan from scratch. Planning takes 10 to 20 minutes and only saves a route that reaches every country and breaks no rule. `--check` confirms that the saved route is legal in a given year.
+
+### Night track
+
+`--track night` plans a shorter route when the script starts, with no visits after midnight. It reaches fewer countries.
+
 
 **Stops** come from the offline city list in `geonamescache`. The script takes cities of 100,000 people or more, plus the largest town for any country or time zone not yet covered, keeping stops at least 150 km apart. A few Pacific islands the database omits are added in `EXTRA_CITIES`.
 
@@ -190,7 +234,8 @@ No sunset or time zone service is called. Everything is computed on the computer
 | --- | --- |
 | `no response from node` | Check the port and that the node runs companion firmware for your connection type. For serial, give it longer to boot by putting `BOOT_WAIT=15` in front of the command (default 8 seconds). |
 | `node did not keep these settings` | Update the node's firmware. |
-| `No legal route` | Widen `--start`/`--end` or raise `--speed`. |
+| `No legal route` | Widen `--start`/`--end` or raise `--speed`. In `plan_route.py`, raise `--seconds`. |
+| `route.json has no stop near --home` | Plan the route again with `--home`, or use `--track night`. |
 | `--home-time is before bedtime, before dark, or outside the run` | Choose a later `--home-time`. |
 | No new advert for a while | Santa is probably waiting for the next place to reach bedtime. Check the schedule with `--dry-run`. |
 
@@ -199,4 +244,4 @@ If the connection drops, the script reconnects and configures the node again.
 ## Known limitations
 
 - Each country and time zone gets only one small town, so remote groups such as the Line Islands have a single stop. Santa can sit there for a while early in the night.
-- Stops depend on the installed `geonamescache` version, so routes can differ slightly between computers.
+- On the night track, stops depend on the installed `geonamescache` version, so routes can differ slightly between computers.

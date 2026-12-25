@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Advertise Santa's position from a MeshCore companion node.
 
+--track world  flies the planned route in route.json, which stops in every
+               country between 8 PM and sunrise local time (default)
 --track night  flies a continuous route through places where it is dark and
-               past 8 PM local (default)
+               past 8 PM local
 --track keps   follows the traditional Santa_Claus orbit
 
 The node can be blank: every connect sets its radio, name, clock, location sharing
@@ -44,11 +46,13 @@ _install_serial_boot_wait()
 
 import argparse
 import asyncio
+import json
 import math
 import random
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -387,6 +391,46 @@ class NightRoute:
         return [(t, *p) for t, p in zip(self.slots, out)]
 
 
+ROUTE_FILE = Path(__file__).with_name("route.json")
+
+
+def place_label(stop):
+    return ", ".join(filter(None, (stop["name"], stop.get("state"), stop["country"])))
+
+
+def world_track(start, end, year, home=None):
+    """Fly route.json, made by plan_route.py. Its times are in slots counted
+    from 0000Z on 24 December, so it works for any year."""
+    route = json.loads(ROUTE_FILE.read_text())
+    stops, step = route["stops"], route["km_per_slot"]
+    if home and min(distance_km(home, (c["lat"], c["lon"])) for c in stops) > 100:
+        raise SystemExit("route.json has no stop near --home. Add one with "
+                         "plan_route.py --home, or use --track night.")
+    epoch = datetime(year, 12, 24, tzinfo=timezone.utc)
+    at = {stops[0]["slot"]: (stops[0]["lat"], stops[0]["lon"], place_label(stops[0]))}
+    for a, b in zip(stops, stops[1:]):
+        A, B = (a["lat"], a["lon"]), (b["lat"], b["lon"])
+        legs = max(1, math.ceil(distance_km(A, B) / step))
+        # Wait at the last stop, then fly, arriving exactly on schedule.
+        for i, p in enumerate(great_circle(A, B, legs)[:-1]):
+            at[b["slot"] - legs + 1 + i] = (*p, f"en route to {place_label(b)}")
+        at[b["slot"]] = (*B, place_label(b))
+    last = stops[-1]
+    A = (last["lat"], last["lon"])
+    legs = math.ceil(distance_km(A, NORTH_POLE) / step)
+    for i, p in enumerate(great_circle(A, NORTH_POLE, legs)[:-1]):
+        at[last["slot"] + 1 + i] = (*p, "returning to North Pole")
+    home_again = last["slot"] + legs
+
+    track, here = [], (90.0, 180.0, "North Pole")
+    for n in range(int((end - epoch) / timedelta(minutes=route["minutes"])) + 1):
+        here = (90.0, 180.0, "North Pole") if n == home_again else at.get(n, here)
+        t = epoch + timedelta(minutes=route["minutes"] * n)
+        if t >= start:
+            track.append((t, *here))
+    return track
+
+
 def keps_track(slots, year):
     sat = santa_orbit(year)
     return [(t, *position(sat, t), "") for t in slots]
@@ -690,10 +734,12 @@ def main():
                    default=datetime(now.year, 12, 24, tzinfo=timezone.utc),
                    help="local time (default 0000Z on 24 December)")
     p.add_argument("--end", type=datetime.fromisoformat,
-                   default=datetime(now.year, 12, 25, 11, tzinfo=timezone.utc),
-                   help="local time, inclusive (default 1100Z on 25 December)")
+                   help="local time, inclusive (default 1400Z on 25 December, "
+                        "or 1100Z for the night and keps tracks)")
     p.add_argument("--minutes", type=float, default=5)
-    p.add_argument("--track", choices=("night", "keps"), default="night")
+    p.add_argument("--track", choices=("world", "night", "keps"), default="world",
+                   help="which route to fly (default world). --minutes, --bedtime, --speed, "
+                        "--first-stop and --home-time apply to the night track")
     p.add_argument("--bedtime", type=int, default=20, metavar="HOUR",
                    help="earliest local hour for a visit, 0-23 (default 20)")
     p.add_argument("--speed", type=float, default=8000, help="sleigh speed in km/h")
@@ -706,17 +752,23 @@ def main():
     if len(args.name.encode()) > 23:
         p.error("name exceeds 23 bytes, the limit when an advert carries a location")
 
-    slots, t = [], args.start.astimezone(timezone.utc)
+    year = args.start.year
+    start = args.start.astimezone(timezone.utc)
+    if args.end is None:
+        hour = 14 if args.track == "world" else 11
+        args.end = datetime(year, 12, 25, hour, tzinfo=timezone.utc)
     end = args.end.astimezone(timezone.utc)
+    home = tuple(float(v) for v in args.home.split(",")) if args.home else None
+    slots, t = [], start
     while t <= end:
         slots.append(t)
         t += timedelta(minutes=args.minutes)
 
-    year = args.start.year
-    if args.track == "keps":
+    if args.track == "world":
+        track = world_track(start, end, year, home)
+    elif args.track == "keps":
         track = keps_track(slots, year)
     else:
-        home = tuple(float(v) for v in args.home.split(",")) if args.home else None
         track = NightRoute(slots, year, args.bedtime, args.speed,
                            args.first_stop, home,
                            datetime.strptime(args.home_time, "%H:%M")).track()
