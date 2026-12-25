@@ -60,6 +60,8 @@ EXTRAS = dict(US=26, CA=10, RU=10, CN=10, BR=9, IN=8, AU=7, MX=5, ID=5, AR=4, KZ
               FR=2, GB=2, ES=2, IT=2, PH=2, EG=2, ET=2, NZ=2, VN=2, CL=2, UA=2)
 MUST_PASS = 1_000_000  # cost of missing a country
 SKIP_CITY = 400        # cost of missing an extra city
+LATE = 3               # visits after this hour on the 25th, local time, cost extra
+LATE_COST = 8         # for each slot past it, so he uses those hours sparingly
 
 
 class Planner:
@@ -128,7 +130,9 @@ class Planner:
                 return False
             w = self.window(town)
             if w:
-                self.nodes.append(dict(town, window=w, required=required))
+                late = self.eve.replace(tzinfo=town["tz"]) + timedelta(days=1, hours=LATE)
+                late = round((late - self.slots[0]) / timedelta(minutes=MINUTES))
+                self.nodes.append(dict(town, window=w, required=required, late=late))
             return bool(w)
 
         for code in COUNTRIES:
@@ -186,6 +190,8 @@ class Planner:
                 continue
             k = index.NodeToIndex(i)
             clock.CumulVar(k).SetRange(*c["window"])
+            if c["late"] < c["window"][1]:
+                clock.SetCumulVarSoftUpperBound(k, c["late"], LATE_COST)
             if countries_only and not c["required"]:
                 model.AddDisjunction([k], 0)
                 model.VehicleVar(k).SetValue(-1)

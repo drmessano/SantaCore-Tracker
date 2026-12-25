@@ -3,7 +3,7 @@
 A Santa tracker for [MeshCore](https://meshcore.co.uk/) LoRa mesh networks. `santa_mesh.py` drives a MeshCore companion node that shows up on the mesh as `Santa_Claus`, flies around the world on Christmas Eve, and answers people who wish him a Merry Christmas.
 
 - **Live position.** Santa's location goes out in flood adverts, so it appears on the map in MeshCore apps.
-- **Every country, following the night.** About 300 stops, working east to west, each between 8 PM and sunrise on the local clock. [Two countries](#places-he-skips) are left out.
+- **Every country, following the night.** About 285 stops, working east to west, each between 8 PM and sunrise on the local clock. [Two countries](#places-he-skips) are left out.
 - **Arrivals.** He names each place he reaches on the `#santa` channel.
 - **Replies.** Send him "Merry Christmas" in a private message or on `#santa` and he writes back.
 - **Self-configuring node.** A freshly flashed node needs no manual setup.
@@ -103,7 +103,7 @@ On the world route, [plan it again](#changing-the-route) with your location:
 python plan_route.py --resume --home=LAT,LON --home-by 02:00
 ```
 
-He passes when the route allows, no later than `--home-by`. The `route.json` in this repository has its home stop in Augusta, Georgia at 1:40 AM.
+He passes when the route allows, no later than `--home-by`. The `route.json` in this repository has its home stop in Augusta, Georgia at 11:35 PM.
 
 On the night track you pick the time:
 
@@ -181,8 +181,9 @@ The route is planned ahead by `plan_route.py` and stored in `route.json`, so the
 - **Countries.** The 193 UN members, the Vatican, Palestine, Taiwan and Kosovo, less the two below. Each gets at least one stop.
 - **Extra cities** go to the bigger countries in the time left over. The US gets 27 stops.
 - **A visit is allowed** from 8 PM on 24 December until sunrise on the 25th, local time. In the evening the sun must be more than 6° below the horizon.
+- **Earlier is better.** Visits after 3 AM local time count against a route, so he saves the last hours before sunrise for when he needs them. `LATE` and `LATE_COST` in `plan_route.py` control this.
 - **Flights** follow great circles at 12,000 km/h. Every point must be dark, and near land it must also be past 8 PM.
-- **Direction.** He starts on Kiritimati (Christmas Island), zigzags north and south as the night moves west, and gets back to the North Pole just before 1400Z.
+- **Direction.** He starts on Kiritimati (Christmas Island), zigzags north and south as the night moves west, and gets back to the North Pole at 1210Z. He keeps answering messages from there until 1400Z.
 
 #### Places he skips
 
